@@ -1,0 +1,22 @@
+# Dockerfile.worker
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install dependencies
+COPY package.json package-lock.json* ./
+RUN npm ci
+
+# Copy source
+COPY . .
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Build TypeScript
+RUN npm run build || true
+
+ENV NODE_ENV production
+
+CMD ["npx", "tsx", "services/scheduler/worker.ts"]

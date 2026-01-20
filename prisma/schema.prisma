@@ -1,0 +1,229 @@
+// prisma/schema.prisma
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Core content model
+model ContentItem {
+  id              String   @id @default(cuid())
+  sourceId        String   @unique
+  type            String   // youtube_video, huggingface_paper, rss_article, etc.
+  sourceName      String
+  sourceCategory  String
+  sourceCompany   String?
+  
+  // Content
+  title           String
+  summary         String   @db.Text
+  fullContent     String?  @db.Text
+  sourceUrl       String?
+  imageUrl        String?
+  
+  // Timestamps
+  publishedAt     DateTime
+  processedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // AI Analysis
+  keyPoints       Json     @default("[]")
+  technicalLevel  String   @default("intermediate")
+  categories      String[]
+  entities        Json     @default("{}")
+  sentiment       String   @default("neutral")
+  importance      Int      @default(5)
+  relatedTopics   String[]
+  
+  // Metadata
+  metadata        Json     @default("{}")
+  
+  // Relations
+  digestQueues    DigestQueue[]
+  dailyDigests    DailyDigest[]
+  comments        Comment[]
+  bookmarks       Bookmark[]
+  
+  @@index([publishedAt])
+  @@index([type])
+  @@index([importance])
+  @@index([categories])
+}
+
+// Daily digest for podcast generation
+model DailyDigest {
+  id          String   @id @default(cuid())
+  date        DateTime @unique
+  title       String
+  audioUrl    String?
+  documentUrl String?
+  itemCount   Int
+  
+  createdAt   DateTime @default(now())
+  
+  items       ContentItem[]
+}
+
+model DigestQueue {
+  id            String   @id @default(cuid())
+  contentItemId String
+  digestDate    DateTime
+  priority      Int
+  included      Boolean  @default(false)
+  
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id])
+  
+  @@index([digestDate, included])
+}
+
+// User system
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  avatar        String?
+  passwordHash  String?
+  
+  // OAuth
+  googleId      String?  @unique
+  githubId      String?  @unique
+  
+  // Preferences
+  preferences   Json     @default("{}")
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  comments      Comment[]
+  bookmarks     Bookmark[]
+  votes         Vote[]
+  notifications Notification[]
+  accounts      Account[]
+  sessions      Session[]
+  
+  @@index([email])
+}
+
+// NextAuth.js models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  
+  @@unique([identifier, token])
+}
+
+// Community features
+model Comment {
+  id            String   @id @default(cuid())
+  content       String   @db.Text
+  
+  userId        String
+  contentItemId String
+  parentId      String?
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  user          User        @relation(fields: [userId], references: [id])
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id])
+  parent        Comment?    @relation("CommentReplies", fields: [parentId], references: [id])
+  replies       Comment[]   @relation("CommentReplies")
+  votes         Vote[]
+  
+  @@index([contentItemId])
+  @@index([userId])
+  @@index([parentId])
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  value     Int      // 1 or -1
+  
+  userId    String
+  commentId String
+  
+  createdAt DateTime @default(now())
+  
+  user      User    @relation(fields: [userId], references: [id])
+  comment   Comment @relation(fields: [commentId], references: [id])
+  
+  @@unique([userId, commentId])
+}
+
+model Bookmark {
+  id            String   @id @default(cuid())
+  userId        String
+  contentItemId String
+  
+  createdAt     DateTime @default(now())
+  
+  user          User        @relation(fields: [userId], references: [id])
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id])
+  
+  @@unique([userId, contentItemId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  type      String   // comment_reply, mention, digest_ready
+  title     String
+  message   String
+  link      String?
+  read      Boolean  @default(false)
+  
+  userId    String
+  
+  createdAt DateTime @default(now())
+  
+  user      User @relation(fields: [userId], references: [id])
+  
+  @@index([userId, read])
+}
+
+// System
+model CronJob {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  schedule    String
+  lastRun     DateTime?
+  nextRun     DateTime?
+  status      String   @default("idle")
+  lastError   String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
