@@ -18,7 +18,7 @@ interface JobDefinition {
 
 export class CronManager {
   private jobs: Map<string, cron.ScheduledTask> = new Map();
-  
+
   private readonly jobDefinitions: JobDefinition[] = [
     {
       name: 'youtube-ingestion',
@@ -62,10 +62,10 @@ export class CronManager {
       handler: async () => {
         const queue = new ContentQueue();
         const processor = new ContentProcessor();
-        
+
         const items = await queue.getUnprocessed(10);
         console.log(`[CronJob] Processing ${items.length} items`);
-        
+
         for (const item of items) {
           try {
             await queue.markProcessing(item.id);
@@ -76,7 +76,7 @@ export class CronManager {
             await queue.markFailed(item.id, errorMessage);
           }
         }
-        
+
         await queue.disconnect();
       },
       enabled: true
@@ -95,14 +95,14 @@ export class CronManager {
       schedule: '0 3 * * 0', // 3am on Sundays
       handler: async () => {
         const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        
+
         const deleted = await prisma.contentItem.deleteMany({
           where: {
             publishedAt: { lt: thirtyDaysAgo },
             importance: { lt: 7 }
           }
         });
-        
+
         console.log(`[CronJob] Cleaned up ${deleted.count} old content items`);
       },
       enabled: true
@@ -122,17 +122,17 @@ export class CronManager {
 
   async startAll(): Promise<void> {
     console.log('[CronManager] Starting all scheduled jobs...');
-    
+
     for (const job of this.jobDefinitions) {
       if (!job.enabled) {
         console.log(`[CronManager] Skipping disabled job: ${job.name}`);
         continue;
       }
-      
+
       const task = cron.schedule(job.schedule, async () => {
         console.log(`[CronJob] Starting: ${job.name}`);
         const startTime = Date.now();
-        
+
         await prisma.cronJob.upsert({
           where: { name: job.name },
           create: {
@@ -149,7 +149,7 @@ export class CronManager {
 
         try {
           await job.handler();
-          
+
           const duration = Date.now() - startTime;
           await prisma.cronJob.update({
             where: { name: job.name },
@@ -159,11 +159,11 @@ export class CronManager {
               nextRun: this.getNextRun(job.schedule)
             }
           });
-          
+
           console.log(`[CronJob] Completed: ${job.name} (${duration}ms)`);
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-          
+
           await prisma.cronJob.update({
             where: { name: job.name },
             data: {
@@ -171,13 +171,13 @@ export class CronManager {
               lastError: errorMessage
             }
           });
-          
+
           console.error(`[CronJob] Error in ${job.name}:`, error);
         }
       });
 
       this.jobs.set(job.name, task);
-      
+
       // Initialize job record
       await prisma.cronJob.upsert({
         where: { name: job.name },
@@ -192,10 +192,10 @@ export class CronManager {
           nextRun: this.getNextRun(job.schedule)
         }
       });
-      
+
       console.log(`[CronManager] Scheduled: ${job.name} (${job.schedule})`);
     }
-    
+
     console.log(`[CronManager] Started ${this.jobs.size} jobs`);
   }
 
@@ -204,16 +204,16 @@ export class CronManager {
     if (!job) {
       throw new Error(`Job not found: ${name}`);
     }
-    
+
     console.log(`[CronManager] Manually running job: ${name}`);
     await job.handler();
   }
 
   stopAll(): void {
-    for (const [name, task] of this.jobs) {
+    this.jobs.forEach((task, name) => {
       task.stop();
       console.log(`[CronManager] Stopped: ${name}`);
-    }
+    });
     this.jobs.clear();
     console.log('[CronManager] All jobs stopped');
   }
@@ -246,18 +246,18 @@ export class CronManager {
     // This is a simplified implementation
     const parts = schedule.split(' ');
     const now = new Date();
-    
+
     // For simple schedules, just return approximate next run
     if (parts[0].startsWith('*/')) {
       const minutes = parseInt(parts[0].slice(2));
       return new Date(now.getTime() + minutes * 60 * 1000);
     }
-    
+
     if (parts[1].startsWith('*/')) {
       const hours = parseInt(parts[1].slice(2));
       return new Date(now.getTime() + hours * 60 * 60 * 1000);
     }
-    
+
     // Default: 1 hour from now
     return new Date(now.getTime() + 60 * 60 * 1000);
   }
